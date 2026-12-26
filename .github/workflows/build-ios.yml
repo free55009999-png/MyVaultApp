@@ -1,0 +1,76 @@
+name: Build iOS IPA (DailyNotes)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: 'معرّف التطبيق (اتركه افتراضياً com.safevault.dailynotes أو غيّره)'
+        required: false
+        default: 'com.safevault.dailynotes'
+
+jobs:
+  build-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          if [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          fi
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Apply optional custom Bundle ID
+        if: ${{ inputs.bundle_id != '' && inputs.bundle_id != 'com.safevault.dailynotes' }}
+        run: |
+          CUSTOM_ID="${{ inputs.bundle_id }}"
+          sed -i '' "s/com\.safevault\.dailynotes/${CUSTOM_ID}/g" project.yml
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Build Release App & Share Extension (Unsigned for Sideloading / Re-signing)
+        run: |
+          xcodebuild \
+            -project DailyNotes.xcodeproj \
+            -scheme DailyNotesApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            clean build
+
+      - name: Package DailyNotes.ipa
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/DailyNotesApp.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: DailyNotesApp.app not found!"
+            exit 1
+          fi
+          echo "Checking embedded Share Extension..."
+          ls -la "$APP_PATH/PlugIns/" || true
+
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          cd build
+          zip -qry DailyNotes.ipa Payload
+          ls -lh DailyNotes.ipa
+
+      - name: Upload DailyNotes.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DailyNotes-iOS-IPA
+          path: build/DailyNotes.ipa
+          retention-days: 90
