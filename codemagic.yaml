@@ -1,0 +1,51 @@
+workflows:
+  ios-unsigned-ipa:
+    name: Build iOS IPA (DailyNotes)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode Project
+        script: |
+          xcodegen generate
+
+      - name: Build Unsigned iOS App & Share Extension
+        script: |
+          xcodebuild \
+            -project DailyNotes.xcodeproj \
+            -scheme DailyNotesApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            clean build
+
+      - name: Package DailyNotes.ipa
+        script: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/DailyNotesApp.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: DailyNotesApp.app not found!"
+            exit 1
+          fi
+          echo "Checking embedded Share Extension..."
+          ls -la "$APP_PATH/PlugIns/" || true
+
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          cd build
+          zip -qry DailyNotes.ipa Payload
+          ls -lh DailyNotes.ipa
+    artifacts:
+      - build/DailyNotes.ipa
